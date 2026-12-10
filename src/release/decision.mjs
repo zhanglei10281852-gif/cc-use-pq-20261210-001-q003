@@ -1,6 +1,7 @@
 import { sha256 } from '../contract/suite.mjs';
 
 export const decisionSchema = 1;
+export const dualDecisionSchema = 2;
 const severity = Object.freeze(['approved', 'inconclusive', 'blocked']);
 
 function note(side, code, expected = null, observed = null) {
@@ -46,6 +47,19 @@ export function compareCase(casePlan, reference, candidate) {
   return { id: casePlan.id, decision, pathChanged, reasons };
 }
 
+export function compareDualCase(casePlan, reference, candidate) {
+  const items = casePlan.items.map((itemPlan, index) => ({
+    id: itemPlan.id,
+    ...compareCase(itemPlan, reference.items[index], candidate.items[index]),
+  }));
+  const decision = [...severity].reverse().find((value) => items.some((item) => item.decision === value));
+  const pathChanged = items.every((item) => item.pathChanged === null)
+    ? null
+    : items.some((item) => item.pathChanged);
+  const reasons = items.flatMap((item) => item.reasons.map((reason) => ({ item: item.id, ...reason })));
+  return { id: casePlan.id, decision, pathChanged, reasons, items };
+}
+
 export function summarizeCases(comparisons) {
   if (comparisons.length === 0) throw new Error('cannot summarize an empty suite');
   const counts = { approved: 0, inconclusive: 0, blocked: 0 };
@@ -55,9 +69,12 @@ export function summarizeCases(comparisons) {
     if (!Object.hasOwn(counts, item.decision)) throw new Error('unknown decision ' + item.decision);
     counts[item.decision] += 1;
     if (item.decision !== 'approved') affected.push(item.id);
-    if (item.candidate.analysis.state === 'verified') {
-      const route = item.candidate.analysis.route;
-      observedRoutes.set(route, (observedRoutes.get(route) ?? 0) + 1);
+    const analyses = Array.isArray(item.items) ? item.candidate.analysis.items : [item.candidate.analysis];
+    for (const analysis of analyses) {
+      if (analysis.state === 'verified') {
+        const route = analysis.route;
+        observedRoutes.set(route, (observedRoutes.get(route) ?? 0) + 1);
+      }
     }
   }
   return {
@@ -69,9 +86,9 @@ export function summarizeCases(comparisons) {
   };
 }
 
-export function evidenceKey({ suiteHash, reference, candidate, emulator, limits }) {
+export function evidenceKey({ decisionSchema: schema = decisionSchema, suiteHash, reference, candidate, emulator, limits }) {
   const identity = {
-    decisionSchema,
+    decisionSchema: schema,
     suiteHash,
     reference: reference.sha256,
     candidate: candidate.sha256,
@@ -84,7 +101,7 @@ export function evidenceKey({ suiteHash, reference, candidate, emulator, limits 
 export function makeReport(plan, cases, createdAt) {
   const summary = summarizeCases(cases);
   return {
-    schema: decisionSchema,
+    schema: plan.decisionSchema ?? decisionSchema,
     id: plan.id,
     createdAt,
     suite: plan.suite,

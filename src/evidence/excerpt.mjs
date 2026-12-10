@@ -38,8 +38,22 @@ function selectedLines(trace, { start, end }, cues) {
   return excerpt;
 }
 
-export async function excerpt(archive, id, { caseId, role, event = null, radius = 3 }) {
+function selectCues(caseData, role, itemId) {
+  const side = caseData[role];
+  if (!Array.isArray(caseData.items)) {
+    if (itemId !== null) throw new InputError('item', 'not part of single-intake reports');
+    return side.analysis.cues;
+  }
+  if (itemId === null) throw new InputError('item', 'required for dual-intake reports');
+  const index = caseData.items.findIndex((item) => item.id === itemId);
+  if (index !== -1) return side.analysis.items[index].cues;
+  if (itemId === 'unassigned') return side.analysis.unassigned.cues;
+  throw new InputError('item', 'not part of this case');
+}
+
+export async function excerpt(archive, id, { caseId, itemId = null, role, event = null, radius = 3 }) {
   identifier(caseId, 'case');
+  if (itemId !== null) identifier(itemId, 'item');
   if (!['reference', 'candidate'].includes(role)) {
     throw new InputError('role', 'expected reference or candidate');
   }
@@ -48,17 +62,20 @@ export async function excerpt(archive, id, { caseId, role, event = null, radius 
   const report = await archive.read(id);
   const index = report.cases.findIndex(({ id: actual }) => actual === caseId);
   if (index === -1) throw new InputError('case', 'not part of this report');
-  const { analysis, capture, traceFile } = report.cases[index][role];
+  const caseData = report.cases[index];
+  const cues = selectCues(caseData, role, itemId);
+  const { capture, traceFile } = caseData[role];
   const expectedFile = String(index + 1).padStart(3, '0') + '-' + role + '.trace';
   requireLine(traceFile === expectedFile, 'invalid trace file reference');
   const trace = await readBounded(join(archive.path(id), expectedFile), report.limits.traceBytes);
   requireLine(trace.length === capture.traceBytes && sha256(trace) === capture.traceSha256,
     'trace checksum mismatch before excerpt');
-  const position = cursorAround(analysis.cues, event, radius);
-  const lines = selectedLines(trace, position, analysis.cues);
+  const position = cursorAround(cues, event, radius);
+  const lines = selectedLines(trace, position, cues);
   return {
     id,
     caseId,
+    item: itemId,
     role,
     trace: expectedFile,
     traceSha256: capture.traceSha256,

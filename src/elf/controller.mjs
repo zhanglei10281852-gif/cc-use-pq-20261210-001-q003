@@ -18,6 +18,17 @@ const names = Object.freeze({
   route_commit: 'commit',
   cycle_end: 'end',
 });
+const slotPrefixes = Object.freeze({ first_: 1, second_: 2 });
+
+function probeEvent(name) {
+  if (Object.hasOwn(names, name)) return { event: names[name], slot: 0 };
+  for (const [prefix, slot] of Object.entries(slotPrefixes)) {
+    if (name.startsWith(prefix) && Object.hasOwn(names, name.slice(prefix.length))) {
+      return { event: names[name.slice(prefix.length)], slot };
+    }
+  }
+  return null;
+}
 
 export class ElfError extends Error {
   constructor(reason) {
@@ -158,21 +169,34 @@ function decodeSymbols(bytes, sections, programs) {
   for (let pos = table.offset; pos < table.offset + table.size; pos += table.stride) {
     if ((bytes[pos + 4] & 15) !== 2 || bytes.readUInt16LE(pos + 6) === 0) continue;
     const name = symbolName(bytes, strings, bytes.readUInt32LE(pos));
-    if (!Object.hasOwn(names, name)) continue;
+    const probe = probeEvent(name);
+    if (probe === null) continue;
     const pc = bytes.readBigUInt64LE(pos + 8);
     const size = bytes.readBigUInt64LE(pos + 16);
     requireElf(size > 0n && executableRange(programs, pc, size), 'probe outside executable code: ' + name);
     requireElf(!hits.has(name), 'duplicate probe: ' + name);
-    hits.set(name, { name, event: names[name], pc, size });
+    hits.set(name, { name, event: probe.event, slot: probe.slot, pc, size });
   }
-  requireElf(hits.size === Object.keys(names).length, 'missing probes: ' +
-    Object.keys(names).filter((name) => !hits.has(name)).join(', '));
+  const generic = [...hits.values()].filter((probe) => probe.slot === 0);
+  const slotted = [...hits.values()].filter((probe) => probe.slot > 0);
+  const dual = slotted.length > 0;
+  if (dual) {
+    requireElf(slotted.length === Object.keys(names).length * Object.keys(slotPrefixes).length,
+      'missing slot probes: ' + Object.keys(slotPrefixes).flatMap((prefix) =>
+        Object.keys(names).filter((base) => !hits.has(prefix + base)).map((base) => prefix + base)).join(', '));
+    requireElf(generic.length === 0 || generic.length === Object.keys(names).length,
+      'incomplete generic probe set: missing ' +
+      Object.keys(names).filter((base) => !hits.has(base)).join(', '));
+  } else {
+    requireElf(generic.length === Object.keys(names).length, 'missing probes: ' +
+      Object.keys(names).filter((base) => !hits.has(base)).join(', '));
+  }
   const probes = Array.from(hits.values()).sort((a, b) => a.pc < b.pc ? -1 : a.pc > b.pc ? 1 : 0);
   for (let i = 1; i < probes.length; i += 1) {
     const previous = probes[i - 1];
     requireElf(previous.pc + previous.size <= probes[i].pc, 'overlapping probe ranges');
   }
-  return probes;
+  return probes.map((probe) => dual ? probe : { name: probe.name, event: probe.event, pc: probe.pc, size: probe.size });
 }
 
 export function inspectElf(bytes) {
@@ -189,13 +213,18 @@ export function inspectElf(bytes) {
     length: bytes.length,
     kind: 'linux-x86_64-static-exec',
     entry: header.entry.toString(16).padStart(16, '0'),
-    probes: probes.map(({ name, event, pc, size }) => ({
+    probes: probes.map(({ name, event, slot, pc, size }) => ({
       name,
       event,
+      ...(slot === undefined ? {} : { slot }),
       pc: pc.toString(16).padStart(16, '0'),
       size: Number(size),
     })),
   };
+}
+
+export function controllerMode(description) {
+  return description.probes.some((probe) => (probe.slot ?? 0) > 0) ? 'dual' : 'single';
 }
 
 export async function loadElf(path) {

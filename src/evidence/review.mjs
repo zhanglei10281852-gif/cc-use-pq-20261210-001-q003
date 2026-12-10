@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { captureRecord } from '../capture/qemu.mjs';
 import { readBounded, sha256 } from '../contract/suite.mjs';
 import { analyzeCycle } from '../trace/cycle.mjs';
-import { compareCase } from '../release/decision.mjs';
+import { analyzeIntake } from '../trace/intake.mjs';
+import { compareCase, compareDualCase, dualDecisionSchema } from '../release/decision.mjs';
 import { ArchiveError } from './archive.mjs';
 
 function equal(a, b) {
@@ -17,10 +18,30 @@ async function reconstruct(directory, report, side, role) {
   const trace = await readBounded(join(directory, side.traceFile), report.limits.traceBytes);
   const captured = { ...side.capture, trace };
   predicate(captured.traceSha256 === sha256(trace), role + ' trace changed during review');
-  const analysis = analyzeCycle(report.controllers[role], captured);
+  const analysis = report.schema === dualDecisionSchema
+    ? analyzeIntake(report.controllers[role], captured)
+    : analyzeCycle(report.controllers[role], captured);
   return {
     capture: captureRecord(captured, report.emulator),
     analysis,
+  };
+}
+
+function reviewDual(report, item, index, reference, candidate) {
+  const comparison = compareDualCase(report.suite.cases[index], reference.analysis, candidate.analysis);
+  predicate(comparison.id === item.id && comparison.decision === item.decision &&
+    comparison.pathChanged === item.pathChanged && equal(comparison.reasons, item.reasons) &&
+    equal(comparison.items, item.items),
+    'comparison changed on replay: ' + item.id);
+  return {
+    id: item.id,
+    disposition: comparison.decision,
+    items: comparison.items.map((sub, itemIndex) => ({
+      id: sub.id,
+      disposition: sub.decision,
+      referenceInstructions: reference.analysis.items[itemIndex].cycleInstructionCount,
+      candidateInstructions: candidate.analysis.items[itemIndex].cycleInstructionCount,
+    })),
   };
 }
 
@@ -35,6 +56,10 @@ export async function review(archive, id) {
     predicate(equal(candidate.analysis, item.candidate.analysis), 'candidate path changed on replay: ' + item.id);
     predicate(equal(reference.capture, item.reference.capture), 'reference capture identity mismatch: ' + item.id);
     predicate(equal(candidate.capture, item.candidate.capture), 'candidate capture identity mismatch: ' + item.id);
+    if (report.schema === dualDecisionSchema) {
+      results.push(reviewDual(report, item, index, reference, candidate));
+      continue;
+    }
     const comparison = compareCase(report.suite.cases[index], reference.analysis, candidate.analysis);
     predicate(comparison.id === item.id && comparison.decision === item.decision &&
       comparison.pathChanged === item.pathChanged && equal(comparison.reasons, item.reasons),

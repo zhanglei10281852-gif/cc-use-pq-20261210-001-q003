@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { guestArguments, integer, sha256 } from '../contract/suite.mjs';
+import { InputError, integer, sha256 } from '../contract/suite.mjs';
 
 export const defaultLimits = Object.freeze({
   milliseconds: 3000,
@@ -105,10 +105,13 @@ export async function withControllers(controllers, callback) {
   }
 }
 
-export async function captureController(path, reading, options) {
+export async function captureController(path, args, options) {
   const bounded = limits(options.limits);
-  const args = ['-singlestep', '-d', 'exec,nochain', path, ...guestArguments(reading)];
-  return captureProcess(qemu, args, {
+  if (!Array.isArray(args) || args.length < 1 || args.length > 16 ||
+    !args.every((value) => typeof value === 'string' && /^[0-9]{1,10}$/.test(value))) {
+    throw new InputError('arguments', 'expected 1–16 decimal controller arguments');
+  }
+  return captureProcess(qemu, ['-singlestep', '-d', 'exec,nochain', path, ...args], {
     cwd: options.cwd,
     env: { PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C', TZ: 'UTC' },
     stdio: ['ignore', 'pipe', 'pipe'],

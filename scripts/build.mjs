@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 export const artifacts = ['reference', 'rollout', 'interrupted'];
+export const dualArtifacts = ['dual-reference', 'dual-rollout', 'dual-unattributed', 'dual-interrupted'];
 
 function execute(program, args) {
   const run = spawnSync(program, args, { cwd: root, stdio: 'inherit', timeout: 20000 });
@@ -28,7 +29,13 @@ for (const [variant, name] of artifacts.entries()) {
     'fixtures/controller.c', '-o', 'build/' + name + '.elf',
   ]);
 }
+for (const [variant, name] of dualArtifacts.entries()) {
+  execute('/usr/bin/gcc', [
+    '-std=c11', '-Wall', '-Wextra', '-Werror', '-O2', '-static', '-fno-pie',
+    '-no-pie', '-pthread', '-Wl,--build-id=sha1', '-DFIRMWARE=' + variant,
+    'fixtures/dual-controller.c', '-o', 'build/' + name + '.elf',
+  ]);
+}
 await checkTree(join(root, 'src'));
 await checkTree(join(root, 'scripts'));
-console.log('Built and checked ' + artifacts.length + ' controller programs.');
-
+console.log('Built and checked ' + (artifacts.length + dualArtifacts.length) + ' controller programs.');

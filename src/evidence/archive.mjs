@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, open, readdir, rename, rm, stat } from 'node:fs/promise
 import { join, resolve } from 'node:path';
 import { inspectElf } from '../elf/controller.mjs';
 import { decodeJson, readBounded, sha256, suiteDigest } from '../contract/suite.mjs';
-import { decisionSchema, evidenceKey, summarizeCases } from '../release/decision.mjs';
+import { decisionSchema, dualDecisionSchema, evidenceKey, summarizeCases } from '../release/decision.mjs';
 
 const digestPattern = /^[0-9a-f]{64}$/;
 const roles = ['reference', 'candidate'];
@@ -56,16 +56,31 @@ async function readJson(path) {
 }
 
 function checkReport(report, id) {
-  check(report?.schema === decisionSchema && report.id === id, 'integrity', 'report identity mismatch');
+  check((report?.schema === decisionSchema || report?.schema === dualDecisionSchema) && report.id === id,
+    'integrity', 'report identity mismatch');
   check(Array.isArray(report.cases) && report.cases.length > 0 && report.cases.length <= 48,
     'integrity', 'invalid case count');
   check(report.suiteHash === suiteDigest(report.suite), 'integrity', 'suite hash mismatch');
   const { reference, candidate } = report.controllers;
   const expectedId = evidenceKey({
-    suiteHash: report.suiteHash, reference, candidate, emulator: report.emulator, limits: report.limits,
+    decisionSchema: report.schema,
+    suiteHash: report.suiteHash,
+    reference,
+    candidate,
+    emulator: report.emulator,
+    limits: report.limits,
   });
   check(id === expectedId, 'integrity', 'evidence key mismatch');
   check(report.cases.length === report.suite.cases.length, 'integrity', 'case count mismatch');
+  if (report.schema === dualDecisionSchema) {
+    check(report.cases.every((item) => Array.isArray(item.items) && item.items.length === 2 &&
+      Array.isArray(item.reference.analysis.items) && Array.isArray(item.candidate.analysis.items)),
+      'integrity', 'invalid dual case shape');
+  } else {
+    check(report.cases.every((item) => !Array.isArray(item.items) &&
+      !Array.isArray(item.reference.analysis.items) && !Array.isArray(item.candidate.analysis.items)),
+      'integrity', 'invalid single case shape');
+  }
   check(JSON.stringify(summarizeCases(report.cases)) === JSON.stringify(report.summary),
     'integrity', 'summary mismatch');
 }

@@ -26,7 +26,33 @@ function parseLimit(query) {
   return integer(Number(value), 1, 100, 'limit');
 }
 
+function itemProjection(side, index) {
+  const analysis = side.analysis.items[index];
+  return {
+    buildPath: analysis.path,
+    observedRoute: analysis.route,
+    committed: analysis.committed,
+  };
+}
+
 function caseProjection(item) {
+  if (Array.isArray(item.items)) {
+    return {
+      id: item.id,
+      decision: item.decision,
+      pathChanged: item.pathChanged,
+      reasons: item.reasons,
+      items: item.items.map((sub, index) => ({
+        id: sub.id,
+        decision: sub.decision,
+        pathChanged: sub.pathChanged,
+        reference: itemProjection(item.reference, index),
+        candidate: itemProjection(item.candidate, index),
+      })),
+      reference: { termination: item.reference.capture.termination },
+      candidate: { termination: item.candidate.capture.termination },
+    };
+  }
   return {
     id: item.id,
     decision: item.decision,

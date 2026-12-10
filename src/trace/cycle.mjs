@@ -1,6 +1,6 @@
 import { phases, stations } from '../contract/suite.mjs';
 
-const traceLine = /^Trace (\d+): 0x[0-9a-f]+ \[[0-9a-f]+\/([0-9a-f]{16})\/[0-9a-f]+\/[0-9a-f]+\](?: .*)?$/;
+export const traceLine = /^Trace (\d+): 0x[0-9a-f]+ \[[0-9a-f]+\/([0-9a-f]{16})\/[0-9a-f]+\/[0-9a-f]+\](?: .*)?$/;
 const cueLimit = 48;
 const issueLimit = 16;
 export const observedStages = Object.freeze(['begin', 'phase', 'route', 'commit', 'end']);
@@ -9,7 +9,7 @@ function describeMap(controller) {
   return new Map(controller.probes.map((probe) => [probe.pc, probe]));
 }
 
-function scanLines(trace, visit) {
+export function scanLines(trace, visit) {
   let start = 0;
   let ordinal = 0;
   while (start < trace.length) {
@@ -24,7 +24,7 @@ function scanLines(trace, visit) {
   }
 }
 
-function makeIssueRecorder() {
+export function makeIssueRecorder() {
   const issues = [];
   const counts = new Map();
   function add(code, line = null, detail = null) {
@@ -46,7 +46,7 @@ function stageFor(event) {
   return event;
 }
 
-function validateSequence(cues, add) {
+export function validateSequence(cues, add) {
   let next = 0;
   const observations = { phase: null, route: null, committed: false, closed: false };
   for (const { event, line } of cues) {
@@ -75,7 +75,7 @@ function decodeOutput(stdout, add) {
   return normalized.trimEnd();
 }
 
-function captureFailure(capture) {
+export function captureFailure(capture) {
   if (capture.termination === 'complete') return null;
   if (capture.termination === 'guest-error') {
     return { kind: capture.termination, detail: 'exit ' + capture.exitCode };

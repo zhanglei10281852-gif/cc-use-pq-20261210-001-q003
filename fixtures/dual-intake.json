@@ -1,0 +1,37 @@
+{
+  "schema": 2,
+  "id": "dual-intake",
+  "cases": [
+    {
+      "id": "merged-pair",
+      "items": [
+        {
+          "id": "pv-readable",
+          "reading": {
+            "grams": 913,
+            "millivolts": 0,
+            "reflectance": 700,
+            "readable": true
+          },
+          "expect": {
+            "route": "optical",
+            "phase": "valid"
+          }
+        },
+        {
+          "id": "manual-check",
+          "reading": {
+            "grams": 4200,
+            "millivolts": 1800,
+            "reflectance": 700,
+            "readable": false
+          },
+          "expect": {
+            "route": "review",
+            "phase": "uncertain"
+          }
+        }
+      ]
+    }
+  ]
+}

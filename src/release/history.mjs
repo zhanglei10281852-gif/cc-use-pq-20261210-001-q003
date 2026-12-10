@@ -28,13 +28,26 @@ function assessConditions(previous, current) {
 }
 
 function executionFacts(item) {
+  const analysis = item.analysis;
+  if (!Array.isArray(analysis.items)) {
+    return {
+      stage: analysis.phase,
+      route: analysis.route,
+      path: analysis.path,
+      state: analysis.state,
+      termination: item.capture.termination,
+      cycleInstructions: analysis.cycleInstructionCount,
+    };
+  }
   return {
-    stage: item.analysis.phase,
-    route: item.analysis.route,
-    path: item.analysis.path,
-    state: item.analysis.state,
+    state: analysis.state,
     termination: item.capture.termination,
-    cycleInstructions: item.analysis.cycleInstructionCount,
+    items: analysis.items.map((sub) => ({
+      stage: sub.phase,
+      route: sub.route,
+      path: sub.path,
+      state: sub.state,
+    })),
   };
 }
 

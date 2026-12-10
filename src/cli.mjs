@@ -18,7 +18,7 @@ const options = {
   assess: { ...common, ...strings(['suite', 'reference', 'candidate', 'deadline-ms', 'trace-bytes']) },
   list: { ...common, ...strings(['limit']) },
   compare: { ...common, ...strings(['before', 'after']) },
-  excerpt: { ...common, ...strings(['id', 'case', 'role', 'event', 'radius']) },
+  excerpt: { ...common, ...strings(['id', 'case', 'item', 'role', 'event', 'radius']) },
   note: { ...common, ...strings(['id']) },
   show: { ...common, ...strings(['id']) },
   verify: { ...common, ...strings(['id']) },
@@ -50,7 +50,7 @@ function help() {
     '  assess --suite FILE --reference ELF --candidate ELF [--store DIR]',
     '  list [--limit N] [--store DIR]',
     '  compare --before DIGEST --after DIGEST [--store DIR]',
-    '  excerpt --id DIGEST --case NAME --role SIDE [--event NAME] [--radius N]',
+    '  excerpt --id DIGEST --case NAME --role SIDE [--item NAME] [--event NAME] [--radius N]',
     '  note --id DIGEST [--store DIR]',
     '  show --id DIGEST [--store DIR]',
     '  verify --id DIGEST [--store DIR]',
@@ -110,6 +110,7 @@ export async function main(args, signal) {
   if (command === 'excerpt') {
     print(await excerpt(archive, required(values, 'id'), {
       caseId: required(values, 'case'),
+      itemId: values.item ?? null,
       role: required(values, 'role'),
       event: values.event ?? null,
       radius: number(values, 'radius', 3, 0, 20),

@@ -94,21 +94,42 @@ function normalizeCase(raw, position) {
   };
 }
 
+function normalizeItem(raw, at) {
+  const names = ['id', 'reading', 'expect'];
+  fields(raw, names, names, at);
+  return {
+    id: identifier(raw.id, at + '.id'),
+    reading: normalizeReading(raw.reading, at + '.reading'),
+    expect: normalizeExpectation(raw.expect, at + '.expect'),
+  };
+}
+
+function normalizeDualCase(raw, position) {
+  const at = 'suite.cases[' + position + ']';
+  fields(raw, ['id', 'items'], ['id', 'items'], at);
+  if (!Array.isArray(raw.items) || raw.items.length !== 2) {
+    throw new InputError(at + '.items', 'expected exactly 2 items');
+  }
+  const items = raw.items.map((item, index) => normalizeItem(item, at + '.items[' + index + ']'));
+  if (items[0].id === items[1].id) throw new InputError(at + '.items', 'duplicate item ' + items[0].id);
+  return { id: identifier(raw.id, at + '.id'), items };
+}
+
 export function normalizeSuite(raw) {
   const names = ['schema', 'id', 'cases'];
   fields(raw, names, names, 'suite');
-  if (raw.schema !== 1) throw new InputError('suite.schema', 'expected schema 1');
+  if (raw.schema !== 1 && raw.schema !== 2) throw new InputError('suite.schema', 'expected schema 1 or 2');
   const id = identifier(raw.id, 'suite.id');
   if (!Array.isArray(raw.cases) || raw.cases.length < 1 || raw.cases.length > 48) {
     throw new InputError('suite.cases', 'expected 1–48 cases');
   }
-  const cases = raw.cases.map(normalizeCase);
+  const cases = raw.schema === 1 ? raw.cases.map(normalizeCase) : raw.cases.map(normalizeDualCase);
   const ids = new Set();
   for (const item of cases) {
     if (ids.has(item.id)) throw new InputError('suite.cases', 'duplicate case ' + item.id);
     ids.add(item.id);
   }
-  return { schema: 1, id, cases };
+  return { schema: raw.schema, id, cases };
 }
 
 export function guestArguments(reading) {
@@ -118,6 +139,11 @@ export function guestArguments(reading) {
     String(reading.reflectance),
     reading.readable ? '1' : '0',
   ];
+}
+
+export function caseArguments(casePlan) {
+  if (!Array.isArray(casePlan.items)) return guestArguments(casePlan.reading);
+  return casePlan.items.flatMap((item) => guestArguments(item.reading));
 }
 
 export async function readBounded(path, maximum) {

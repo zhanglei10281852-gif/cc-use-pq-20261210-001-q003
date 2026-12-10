@@ -52,6 +52,20 @@ function describeSide(name, side) {
   ];
 }
 
+function commitSource(analysis) {
+  const cue = analysis.cues.find(({ event }) => event === 'commit');
+  if (!analysis.committed || !cue) return '- 工位确认 · 未确认';
+  return '- 工位确认 · 已确认 · 来源 ' + cue.symbol + ' · 日志行 ' + cue.line + ' · 线程 ' + cue.thread;
+}
+
+function unassignedRecord(name, analysis) {
+  const counts = analysis.unassigned.counts;
+  const entries = Object.entries(counts);
+  if (entries.length === 0) return null;
+  const parts = entries.map(([event, count]) => showLabel(eventLabels, event) + ' × ' + count);
+  return '- 未归属记录（' + name + '）· ' + parts.join('、') + ' · 缺少交接关系，关联不到具体来料';
+}
+
 function explain(reason) {
   const sideName = reason.side === 'reference' ? '参考固件' : '待验固件';
   if (reason.code === 'path-changed') {
@@ -90,6 +104,25 @@ export async function operatorNote(archive, id) {
       ' 个，证据不足 ' + report.summary.counts.inconclusive + ' 个。',
   ];
   for (const item of report.cases) {
+    if (Array.isArray(item.items)) {
+      output.push('', '## ' + item.id + ' · ' + showLabel(dispositionLabels, item.decision));
+      for (const [index, sub] of item.items.entries()) {
+        output.push('', '### ' + sub.id + ' · ' + showLabel(dispositionLabels, sub.decision), '');
+        for (const [name, run] of [['参考固件', item.reference], ['待验固件', item.candidate]]) {
+          const analysis = run.analysis.items[index];
+          output.push(
+            ...describeSide(name, { analysis, capture: run.capture }),
+            commitSource(analysis),
+          );
+        }
+        output.push(...sub.reasons.map(explain));
+      }
+      for (const [name, run] of [['参考固件', item.reference], ['待验固件', item.candidate]]) {
+        const unassigned = unassignedRecord(name, run.analysis);
+        if (unassigned !== null) output.push('', unassigned);
+      }
+      continue;
+    }
     output.push(
       '',
       '## ' + item.id + ' · ' + showLabel(dispositionLabels, item.decision),
@@ -101,4 +134,3 @@ export async function operatorNote(archive, id) {
   }
   return output.join('\n') + '\n';
 }
-
